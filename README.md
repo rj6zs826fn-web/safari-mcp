@@ -52,10 +52,16 @@ Danach eine neue Claude-Sitzung starten oder die App neu laden. Andere MCP-Clien
 ### Schalter
 ```sh
 python3 ~/mcp/safari/server.py on 30   # 30 Minuten an
+python3 ~/mcp/safari/server.py on always  # dauerhaft, solange der Mac entsperrt ist
 python3 ~/mcp/safari/server.py off     # aus, schließt auch Claudes Fenster
 python3 ~/mcp/safari/server.py status
 ```
 Mit [AppVol](https://github.com/rj6zs826fn-web/appvol) geht das auch über die Notch (Einstellungen → Safari-MCP → Ordner wählen).
+
+**Dauerhaft-Modus:** `on always` (oder `on dauerhaft`) lässt den Server an, solange der Mac entsperrt ist. Bei gesperrtem Bildschirm pausiert er automatisch, `off` beendet den Modus (AppVol-Button „Dauerhaft“). Nur du schaltest ihn ein, nie die KI.
+
+### Protokoll
+Jeder Aufruf (auch jeder Schritt in `safari_batch`), jede verweigerte Anfrage und jeder Schalter-Wechsel landet als JSON-Zeile in `~/Library/Logs/mac-mcp/safari.log` (Ordner 700, Datei 600). Protokolliert werden Werkzeug, Argumente (Strings auf 300 Zeichen gekürzt), Erfolg, Dauer, Länge der Antwort und Fehlertext. Nicht protokolliert werden Seiteninhalte oder Antworttexte. Über 5 MB wird nach `safari.log.1` rotiert (maximal 2 Dateien). Ansehen: `python3 ~/mcp/safari/server.py log 20`.
 
 ### Werkzeuge
 | Werkzeug | Zweck |
@@ -163,9 +169,15 @@ Then start a new Claude session or reload the app. Other MCP clients (Cursor, VS
 ### Switch
 ```sh
 python3 ~/mcp/safari/server.py on 30   # on for 30 minutes
+python3 ~/mcp/safari/server.py on always  # permanent while the Mac is unlocked
 python3 ~/mcp/safari/server.py off     # off, also closes Claude's window
 python3 ~/mcp/safari/server.py status
 ```
+
+**Permanent mode:** `on always` keeps the server on while the Mac is unlocked. It pauses automatically while the screen is locked, and `off` ends it (AppVol button "Dauerhaft"). Only you switch it on, never the AI.
+
+### Audit log
+Every call (including each step inside `safari_batch`), every refused request and every switch change is written as one JSON line to `~/Library/Logs/mac-mcp/safari.log` (directory 700, file 600). Logged: tool, arguments (strings cut to 300 chars), success, duration, response length and error text. Not logged: page content or response text. Above 5 MB the file rotates to `safari.log.1` (two files at most). View with `python3 ~/mcp/safari/server.py log 20`.
 
 ### Tools
 | Tool | Purpose |

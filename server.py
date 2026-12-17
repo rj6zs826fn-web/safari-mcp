@@ -2,15 +2,19 @@
 """Safari-MCP: steuert das echte Safari (JXA + echte Klicks) und transkribiert Videos lokal.
 
 Server (stdio, kein Netzwerk-Port):  python3 server.py
-Schalter:                            python3 server.py on [Minuten] | off | status
+Schalter:                            python3 server.py on [Minuten|always] | off | status
+Protokoll:                           python3 server.py log [n]
 Selbsttest:                          python3 server.py selftest
 """
-import base64, glob, json, os, re, select, shutil, subprocess, sys, tempfile, time
+import base64, ctypes, ctypes.util, datetime, glob, json, os, re, select, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 from urllib.parse import urlparse
 
 HERE = Path(__file__).resolve().parent
 FLAG = HERE / ".enabled_until"
+LOG = Path.home() / "Library/Logs/mac-mcp/safari.log"
+LOG_MAX = 5_000_000
+CUR_TOOL = ""
 WIN_FILE = HERE / ".claude_window"  # ID von Claudes eigenem Safari-Fenster
 MODEL = HERE / "models" / "ggml-large-v3-turbo-q5_0.bin"
 BREW = "/opt/homebrew/bin"  # Claude startet MCP-Server ohne Login-PATH
@@ -41,11 +45,82 @@ def enabled_until():
         return 0.0
 
 
+def screen_locked():
+    try:
+        CG = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics"))
+        CF = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreFoundation"))
+        CG.CGSessionCopyCurrentDictionary.restype = ctypes.c_void_p
+        CF.CFDictionaryGetValue.restype = ctypes.c_void_p; CF.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        CF.CFStringCreateWithCString.restype = ctypes.c_void_p; CF.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+        CF.CFBooleanGetValue.argtypes = [ctypes.c_void_p]; CF.CFRelease.argtypes = [ctypes.c_void_p]
+        d = CG.CGSessionCopyCurrentDictionary()
+        if not d: return True  # no GUI session: treat as locked (safe side)
+        k = CF.CFStringCreateWithCString(None, b"CGSSessionScreenIsLocked", 0x08000100)
+        v = CF.CFDictionaryGetValue(d, k)
+        locked = bool(v and CF.CFBooleanGetValue(v))
+        CF.CFRelease(k); CF.CFRelease(d)
+        return locked
+    except Exception:
+        return True  # safe side
+
+
+def log(rec):
+    """Audit-Log (JSON pro Zeile); Fehler hier duerfen nie einen Aufruf stoeren."""
+    try:
+        LOG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if LOG.exists() and LOG.stat().st_size > LOG_MAX:
+            os.replace(LOG, LOG.with_name(LOG.name + ".1"))
+        rec = {"ts": datetime.datetime.now().isoformat(timespec="seconds"), "srv": "safari", **rec}
+        fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            f.flush()
+    except Exception:
+        pass
+
+
+def cut(v):
+    if isinstance(v, str):
+        return v[:300] + "…" if len(v) > 300 else v
+    if isinstance(v, list):
+        return [cut(x) for x in v]
+    if isinstance(v, dict):
+        return {k: cut(x) for k, x in v.items()}
+    return v
+
+
+def left_text(left):
+    return "dauerhaft" if left == float("inf") else f"noch {left / 60:.0f} Min"
+
+
 def gate():
     left = enabled_until() - time.time()
+    reason = None
     if left <= 0:
-        raise ToolError("Safari-Zugriff ist AUS. Der Nutzer muss ihn selbst einschalten: "
-                        "python3 ~/mcp/safari/server.py on 30")
+        reason = ("Safari-Zugriff ist AUS. Der Nutzer muss ihn selbst einschalten: "
+                  "python3 ~/mcp/safari/server.py on 30")
+    elif left == float("inf") and screen_locked():
+        reason = "Mac ist gesperrt, Zugriff im Dauerhaft-Modus pausiert."
+    if reason:
+        log({"ev": "gate", "tool": CUR_TOOL, "reason": reason})
+        raise ToolError(reason)
+
+
+def call_tool(name, args, batch=False):
+    """Fuehrt ein Werkzeug aus und protokolliert es (ohne Ergebnistext)."""
+    global CUR_TOOL
+    CUR_TOOL, t0, err, out = name, time.time(), None, None
+    try:
+        out = TOOLS[name][0](args)
+        return out
+    except Exception as e:
+        err = str(e)[:300]
+        raise
+    finally:
+        n = sum(len(x.get("text", "")) for x in out) if isinstance(out, list) else len(out or "")
+        rec = {"ev": "call", "tool": name, "args": cut(args), "ok": err is None,
+               "ms": int((time.time() - t0) * 1000), "out_chars": n, "err": err}
+        log({**rec, "batch": True} if batch else rec)
 
 
 def blocked(url):
@@ -480,7 +555,7 @@ def t_batch(a):
             raise ToolError(f"Schritt {n}: unbekanntes Werkzeug {name}")
         USER_TAB = bool(args.get("user_tab", a.get("user_tab")))
         try:
-            res = TOOLS[name][0](args)
+            res = call_tool(name, args, batch=True)
         except (ToolError, subprocess.TimeoutExpired, KeyError, ValueError) as e:
             out.append(f"{n} {name[7:]}: FEHLER {e} – Rest abgebrochen")
             break
@@ -534,7 +609,8 @@ INSTRUCTIONS = (
     "Real Safari with the user's logins. Prefer these tools for any web research, page reading or "
     "browsing over other browser tools; use another browser only as fallback. Use safari_batch to save "
     "round trips and the query filter on snapshot/text. If a tool says the switch is off, give the user "
-    "the command `python3 ~/mcp/safari/server.py on 30` and wait; never switch it on yourself. "
+    "the command `python3 ~/mcp/safari/server.py on 30` and wait; never switch it on yourself "
+    "(`on always` is also only for the user). "
     "Work in the user's own tabs (user_tab) only when they ask. Call safari_close when the task is done. "
     "media_transcribe transcribes video/audio locally."
 )
@@ -561,7 +637,7 @@ def handle(msg):
             args = p.get("arguments") or {}
             USER_TAB = bool(args.get("user_tab"))
             try:
-                out = fn(args)
+                out = call_tool(p.get("name"), args)
             finally:
                 USER_TAB = False
             r = {"content": out if isinstance(out, list) else [{"type": "text", "text": out}]}
@@ -591,7 +667,10 @@ def selftest():
     assert compact_whisper("[00:01:05.000 --> 00:01:07.000]  Hallo Welt\n") == "[1:05] Hallo Welt"
     assert pick_evenly(list(range(10)), 3) == [0, 4, 9] and pick_evenly([1, 2], 5) == [1, 2]
     global FLAG
+    global LOG, LOG_MAX, screen_locked
     real, FLAG = FLAG, Path(tempfile.mkdtemp()) / "flag"  # eigene Testdatei: echter Schalter bleibt unberuehrt
+    real_log, real_max, real_lock = LOG, LOG_MAX, screen_locked
+    LOG = Path(tempfile.mkdtemp()) / "t.log"  # eigenes Log
     try:
         write_flag("0")
         try:
@@ -600,8 +679,21 @@ def selftest():
             pass
         r = handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "safari_tabs", "arguments": {}}})
         assert r["result"]["isError"] and "AUS" in r["result"]["content"][0]["text"]
+        write_flag("inf"); screen_locked = lambda: False; gate()
+        screen_locked = lambda: True
+        try:
+            gate(); raise AssertionError("gate offen")
+        except ToolError as e:
+            assert "gesperrt" in str(e)
+        write_flag(str(time.time() + 60)); gate()  # Zeitmodus prueft Sperre nicht
+        TOOLS["_t"] = (lambda a: "ok", "", {})
+        call_tool("_t", {"x": "a" * 400}); del TOOLS["_t"]
+        rec = [json.loads(l) for l in LOG.read_text().splitlines() if '"call"' in l][-1]
+        assert rec["tool"] == "_t" and rec["ok"] and len(rec["args"]["x"]) == 301
+        LOG_MAX = 10; log({"ev": "x"}); log({"ev": "y"})
+        assert LOG.with_name("t.log.1").exists()
     finally:
-        FLAG = real
+        FLAG, LOG, LOG_MAX, screen_locked = real, real_log, real_max, real_lock
     assert osa("function run(){return 6*7}") == "42"  # Swift-Helfer laeuft
     print("selftest ok")
 
@@ -609,11 +701,16 @@ def selftest():
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "serve"
     if cmd == "on":
-        mins = float(sys.argv[2]) if len(sys.argv) > 2 else 30
-        write_flag(str(time.time() + mins * 60))
-        print(f"Safari-Zugriff AN fuer {mins:g} Min (bis {time.strftime('%H:%M', time.localtime(enabled_until()))})")
+        arg = sys.argv[2] if len(sys.argv) > 2 else "30"
+        always = arg in ("always", "dauerhaft")
+        mins = 0 if always else float(arg)
+        write_flag("inf" if always else str(time.time() + mins * 60))
+        log({"ev": "switch", "mode": "always" if always else f"on {mins:g}"})
+        print("Safari-Zugriff AN dauerhaft (solange entsperrt)" if always else
+              f"Safari-Zugriff AN fuer {mins:g} Min (bis {time.strftime('%H:%M', time.localtime(enabled_until()))})")
     elif cmd == "off":
         write_flag("0")
+        log({"ev": "switch", "mode": "off"})
         try:
             close_window()
         except ToolError:
@@ -621,7 +718,27 @@ if __name__ == "__main__":
         print("Safari-Zugriff AUS, Claudes Fenster geschlossen")
     elif cmd == "status":
         left = enabled_until() - time.time()
-        print(f"AN, noch {left / 60:.0f} Min" if left > 0 else "AUS")
+        if left == float("inf"):
+            print("AN dauerhaft (solange entsperrt), gerade: " + ("gesperrt (pausiert)" if screen_locked() else "entsperrt"))
+        else:
+            print(f"AN, {left_text(left)}" if left > 0 else "AUS")
+    elif cmd == "log":
+        n = int(sys.argv[2]) if len(sys.argv) > 2 else 20
+        try:
+            lines = LOG.read_text().splitlines()[-n:]
+        except OSError:
+            lines = []
+        for l in lines:
+            try:
+                r = json.loads(l)
+            except ValueError:
+                continue
+            t = r["ts"][11:]
+            if r["ev"] == "call":
+                print(f"{t} {r['tool']} {'ok' if r['ok'] else 'FEHLER'} {r['ms']}ms {json.dumps(r['args'], ensure_ascii=False)}"
+                      + ("" if r["ok"] else f" {r['err']}") + (" [batch]" if r.get("batch") else ""))
+            else:
+                print(f"{t} {r['ev']} " + " ".join(f"{k}={v}" for k, v in r.items() if k not in ("ts", "srv", "ev")))
     elif cmd == "selftest":
         selftest()
     else:
