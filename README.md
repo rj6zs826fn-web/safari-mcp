@@ -69,7 +69,7 @@ Webseiten können versteckte Anweisungen enthalten. **Stufe 1** (alle Werkzeuge,
 Einstellungen in `~/mcp/safari/guard.json` (nicht im Git, wirkt ohne Neustart; fehlende Schlüssel = Standard):
 ```json
 {"frame": true, "strip_hidden": true, "warn": true, "confirm": true,
- "confirm_actions": ["exfil_url"], "rate_limit": 5, "dialog_timeout": 120}
+ "confirm_actions": ["exfil_url"], "rate_limit": 30, "dialog_timeout": 120}
 ```
 `rate_limit` 0 = aus, `dialog_timeout` in Sekunden. Wirksame Werte: `python3 ~/mcp/safari/server.py guard`.
 
@@ -197,7 +197,7 @@ Web pages can contain hidden instructions. **Stage 1** (every tool that returns 
 Settings in `~/mcp/safari/guard.json` (not in git, applied without restart; missing keys = default):
 ```json
 {"frame": true, "strip_hidden": true, "warn": true, "confirm": true,
- "confirm_actions": ["exfil_url"], "rate_limit": 5, "dialog_timeout": 120}
+ "confirm_actions": ["exfil_url"], "rate_limit": 30, "dialog_timeout": 120}
 ```
 `rate_limit` 0 = off, `dialog_timeout` in seconds. Effective values: `python3 ~/mcp/safari/server.py guard`.
 

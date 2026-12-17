@@ -111,7 +111,7 @@ def gate():
 
 GUARD_FILE = HERE / "guard.json"
 GUARD_DEFAULTS = {"frame": True, "strip_hidden": True, "warn": True, "confirm": True,
-                  "confirm_actions": ["exfil_url"], "rate_limit": 5, "dialog_timeout": 120}
+                  "confirm_actions": ["exfil_url"], "rate_limit": 30, "dialog_timeout": 120}
 FRAMED_TOOLS = {"safari_tabs", "safari_snapshot", "safari_text", "safari_eval"}  # + open/click/type mit then_snapshot
 WRITE_TOOLS = {"safari_open", "safari_click", "safari_type"}  # zaehlen fuers Tempolimit
 HIDDEN_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\U000e0000-\U000e007f"
