@@ -2,6 +2,10 @@
 
 🇩🇪 [Deutsch](#deutsch) · 🇬🇧 [English](#english)
 
+> Teil einer Familie lokaler Mac-MCPs: [Mail-MCP](https://github.com/rj6zs826fn-web/mail-mcp) · [Kalender-MCP](https://github.com/rj6zs826fn-web/calendar-mcp) · [Kontakte-MCP](https://github.com/rj6zs826fn-web/contacts-mcp). Alle laufen allein über `python3 server.py on 30`; bequemer schaltest du sie mit [AppVol](https://github.com/rj6zs826fn-web/appvol) über die Notch.
+>
+> Part of a family of local Mac MCPs: [Mail](https://github.com/rj6zs826fn-web/mail-mcp) · [Calendar](https://github.com/rj6zs826fn-web/calendar-mcp) · [Contacts](https://github.com/rj6zs826fn-web/contacts-mcp). Each runs standalone via `python3 server.py on 30`; [AppVol](https://github.com/rj6zs826fn-web/appvol) switches them from the notch.
+
 ---
 
 ## Deutsch
