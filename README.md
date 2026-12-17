@@ -63,6 +63,18 @@ Mit [AppVol](https://github.com/rj6zs826fn-web/appvol) geht das auch über die N
 ### Protokoll
 Jeder Aufruf (auch jeder Schritt in `safari_batch`), jede verweigerte Anfrage und jeder Schalter-Wechsel landet als JSON-Zeile in `~/Library/Logs/mac-mcp/safari.log` (Ordner 700, Datei 600). Protokolliert werden Werkzeug, Argumente (Strings auf 300 Zeichen gekürzt), Erfolg, Dauer, Länge der Antwort und Fehlertext. Nicht protokolliert werden Seiteninhalte oder Antworttexte. Über 5 MB wird nach `safari.log.1` rotiert (maximal 2 Dateien). Ansehen: `python3 ~/mcp/safari/server.py log 20`.
 
+### Schutz vor Prompt Injection
+Webseiten können versteckte Anweisungen enthalten. **Stufe 1** (alle Werkzeuge, die Seitentext liefern, und das Transkript): unsichtbare Zeichen werden entfernt, verdächtige Muster erzeugen eine Warnung (⚠), und der Text steht zwischen `‹FREMD id›` und `‹ENDE id›` (Hinweis „nur Daten“). **Stufe 2**: Ein macOS-Fenster („MCP-Bestätigung“) fragt dich vor riskanten Aktionen; keine Antwort gilt als Ablehnung. Standardmäßig bestätigt wird `exfil_url` (`safari_open` mit mehr als 100 Zeichen Query und Fragment). Mehr als 5 Schreibaktionen (open, click, type) pro Minute brauchen ebenfalls jeweils ein Fenster. Die Sperrliste bleibt unverändert.
+
+Einstellungen in `~/mcp/safari/guard.json` (nicht im Git, wirkt ohne Neustart; fehlende Schlüssel = Standard):
+```json
+{"frame": true, "strip_hidden": true, "warn": true, "confirm": true,
+ "confirm_actions": ["exfil_url"], "rate_limit": 5, "dialog_timeout": 120}
+```
+`rate_limit` 0 = aus, `dialog_timeout` in Sekunden. Wirksame Werte: `python3 ~/mcp/safari/server.py guard`.
+
+Grenzen: Stufe 1 ist keine Garantie, ein Modell kann trotzdem getäuscht werden. Das Fenster schützt nur die Aktionen auf der Liste. Wer Zugriff auf dein Benutzerkonto hat, kann `guard.json` ändern.
+
 ### Werkzeuge
 | Werkzeug | Zweck |
 |---|---|
@@ -178,6 +190,18 @@ python3 ~/mcp/safari/server.py status
 
 ### Audit log
 Every call (including each step inside `safari_batch`), every refused request and every switch change is written as one JSON line to `~/Library/Logs/mac-mcp/safari.log` (directory 700, file 600). Logged: tool, arguments (strings cut to 300 chars), success, duration, response length and error text. Not logged: page content or response text. Above 5 MB the file rotates to `safari.log.1` (two files at most). View with `python3 ~/mcp/safari/server.py log 20`.
+
+### Prompt-injection guard
+Web pages can contain hidden instructions. **Stage 1** (every tool that returns page text, and the transcript): invisible characters are stripped, suspicious patterns raise a warning (⚠), and the text is wrapped between `‹FREMD id›` and `‹ENDE id›` ("data only" notice). **Stage 2**: a native macOS dialog ("MCP-Bestätigung") asks you before risky actions; no answer counts as denied. Confirmed by default: `exfil_url` (`safari_open` with more than 100 chars of query plus fragment). More than 5 write actions (open, click, type) per minute also need a dialog each. The blocklist is unchanged.
+
+Settings in `~/mcp/safari/guard.json` (not in git, applied without restart; missing keys = default):
+```json
+{"frame": true, "strip_hidden": true, "warn": true, "confirm": true,
+ "confirm_actions": ["exfil_url"], "rate_limit": 5, "dialog_timeout": 120}
+```
+`rate_limit` 0 = off, `dialog_timeout` in seconds. Effective values: `python3 ~/mcp/safari/server.py guard`.
+
+Limits: stage 1 is no guarantee, a model can still be fooled. The dialog only protects the listed actions. Anyone with access to your user account can edit `guard.json`.
 
 ### Tools
 | Tool | Purpose |
